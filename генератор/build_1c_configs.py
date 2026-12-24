@@ -3,7 +3,7 @@
 
 Скрипт собирает XML-выгрузку конфигурации для каждого билета, загружает её
 в отдельную файловую базу через 1cv8t, обновляет конфигурацию БД и сохраняет
-готовые файлы .cf и .dt в каталог 1c/.
+готовые файлы .cf и .dt в каталог билеты/<номер билета>/.
 """
 
 import html
@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "1c"
+OUT_DIR = ROOT / "билеты"
 WORK_DIR = Path("/tmp/opencode/build_1c_configs")
 RUN_1C = Path("/home/MAX/1c-install/run-1c.sh")
 EMPTY_DUMP = Path("/tmp/opencode/dump_empty")
@@ -878,8 +878,10 @@ def build_ticket(ticket, skip_existing=False):
     n = ticket["n"]
     slug = re.sub(r"[^\wА-Яа-яЁё]+", "_", ticket["title"]).strip("_")
     stem = f"Билет_{n:02d}_{slug}"
-    out_cf = OUT_DIR / f"{stem}.cf"
-    out_dt = OUT_DIR / f"{stem}.dt"
+    ticket_out = OUT_DIR / f"{n:02d}"
+    ticket_out.mkdir(parents=True, exist_ok=True)
+    out_cf = ticket_out / f"{stem}.cf"
+    out_dt = ticket_out / f"{stem}.dt"
     if skip_existing and out_cf.exists() and out_dt.exists():
         print(f"[{n:02d}] уже готово: {out_cf.name}")
         return True

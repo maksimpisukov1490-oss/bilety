@@ -252,7 +252,9 @@ def write_sql():
             lines.append(f'-- {i}) {label}')
             lines.append(sql)
             lines.append('')
-        fn = os.path.join(sql_dir, f'bilet_{t["n"]:02d}.sql')
+        ticket_dir = os.path.join(BASE, 'билеты', f'{t["n"]:02d}')
+        os.makedirs(ticket_dir, exist_ok=True)
+        fn = os.path.join(ticket_dir, f'bilet_{t["n"]:02d}.sql')
         with open(fn, 'w', encoding='utf-8') as f:
             f.write('\n'.join(lines))
     # Общий сводный файл
