@@ -24,6 +24,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from data_1c_1_10 import TICKETS_1C_1_10
 from data_1c_11_20 import TICKETS_1C_11_20
 from data_1c_21_30 import TICKETS_1C_21_30
+from bsl_gen import collect_requirements, generate_demo_module, generate_queries_module
+from xml_extra import (
+    common_module_xml, report_xml, report_form_meta_xml, report_form_xml,
+    report_form_module_bsl, subsystem_xml, managed_application_module_bsl,
+)
 
 TICKETS = TICKETS_1C_1_10 + TICKETS_1C_11_20 + TICKETS_1C_21_30
 
@@ -89,7 +94,7 @@ def type_xml(t, ticket_n):
             "\t\t\t\t\t\t<Type>\n"
             "\t\t\t\t\t\t\t<v8:Type>xs:string</v8:Type>\n"
             "\t\t\t\t\t\t\t<v8:StringQualifiers>\n"
-            "\t\t\t\t\t\t\t\t<v8:Length>0</v8:Length>\n"
+            "\t\t\t\t\t\t\t\t<v8:Length>100</v8:Length>\n"
             "\t\t\t\t\t\t\t\t<v8:AllowedLength>Variable</v8:AllowedLength>\n"
             "\t\t\t\t\t\t\t</v8:StringQualifiers>\n"
             "\t\t\t\t\t\t</Type>"
@@ -213,7 +218,7 @@ def catalog_xml(name, attrs, ticket_n):
         )
     children = []
     for a in attrs:
-        if a["name"] in ("Наименование", "Код", "Ссылка", "ПометкаУдаления", "ЭтоГруппа", "Родитель", "Владелец"):
+        if a["name"] in ("Наименование", "Код", "Ссылка", "ПометкаУдаления", "ЭтоГруппа", "Родитель"):
             # Стандартные реквизиты уже есть у справочника.
             continue
         a["ticket_n"] = ticket_n
@@ -627,6 +632,30 @@ def information_register_xml(name, dims, resources, ticket_n):
 _TYPE_RE = re.compile(r"^(?P<name>[^()]+?)\s*\((?P<type>[^()]*)\)\s*$")
 
 
+def split_top_level(text, sep=";"):
+    """Разделяет строку по sep вне круглых скобок и кавычек-ёлочек."""
+    parts = []
+    buf = []
+    depth = 0
+    quote = False
+    for ch in text:
+        if ch == "«":
+            quote = True
+        elif ch == "»":
+            quote = False
+        elif not quote and ch == "(":
+            depth += 1
+        elif not quote and ch == ")":
+            depth = max(0, depth - 1)
+        if ch == sep and depth == 0 and not quote:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    parts.append("".join(buf))
+    return parts
+
+
 def parse_attr_list(text, ticket_n, ref_ctx=None):
     attrs = []
     for part in re.split(r",\s*(?![^()]*\))", text.strip().rstrip(".")):
@@ -687,18 +716,21 @@ def parse_ticket(ticket):
             # Отделяем табличную часть, если она есть.
             if "табличная часть «" in rest:
                 head, tail = rest.split("табличная часть «", 1)
-                ts_name = tail.split("»", 1)[0]
-                ts_body = tail.split("»:", 1)[1].strip() if "»:" in tail else ""
-                rest = head.rstrip("; ").strip()
+                ts_name, tail = tail.split("»", 1)
+                ts_body = tail.lstrip(": ").strip()
+                # После описания табличной части может идти хвост через ;.
+                ts_body = split_top_level(ts_body, ";")[0].strip()
+                rest = head.rstrip("; ,").strip()
                 tabulars.append({"name": ts_name, "attrs": parse_attr_list(ts_body, n)})
-            if "реквизиты:" in rest:
-                attr_part = rest.split("реквизиты:", 1)[1].strip()
-            elif "реквизит " in rest:
-                attr_part = rest.split("реквизит ", 1)[1].strip()
-            else:
-                attr_part = ""
             # Убираем хвост после ; (например, «дата документа — ...»).
-            attr_part = attr_part.split(";", 1)[0].strip().rstrip(".")
+            rest = split_top_level(rest, ";")[0].strip().rstrip(".")
+            m = re.search(r"реквизиты\s*:?\s+(.*)$", rest)
+            if m:
+                attr_part = m.group(1).strip()
+            else:
+                m = re.search(r"реквизит\s+(.*)$", rest)
+                attr_part = m.group(1).strip() if m else ""
+            attr_part = attr_part.strip().rstrip(".")
             attrs = parse_attr_list(attr_part, n) if attr_part else []
             objects["document"].append({"name": name, "attrs": attrs, "tabulars": tabulars})
         elif line.startswith("Регистр сведений «"):
@@ -774,6 +806,34 @@ def make_config(ticket, ticket_dir):
         (cfg / "InformationRegisters" / f"{r['name']}.xml").write_text(
             information_register_xml(r["name"], r["dims"], r["resources"], ticket["n"]), encoding="utf-8"
         )
+
+    # Общие модули с демо-данными и запросами.
+    req = collect_requirements(ticket, objects)
+    for mod_name, mod_bsl in [
+        ("ВыборкиСервер", generate_queries_module(ticket, objects)),
+        ("ДемоДанныеСервер", generate_demo_module(ticket, objects, req)),
+    ]:
+        mod_dir = cfg / "CommonModules" / mod_name / "Ext"
+        mod_dir.mkdir(parents=True, exist_ok=True)
+        (cfg / "CommonModules" / f"{mod_name}.xml").write_text(common_module_xml(mod_name), encoding="utf-8")
+        (mod_dir / "Module.bsl").write_text(mod_bsl, encoding="utf-8")
+
+    # Отчёт «Выборки» с управляемой формой.
+    report_dir = cfg / "Reports" / "Выборки"
+    form_meta_dir = report_dir / "Forms" / "ФормаОтчета" / "Ext"
+    form_meta_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir.parent / "Выборки.xml").write_text(report_xml("Выборки", "ФормаОтчета"), encoding="utf-8")
+    (report_dir / "Forms" / "ФормаОтчета.xml").write_text(report_form_meta_xml("ФормаОтчета"), encoding="utf-8")
+    (form_meta_dir / "Form.xml").write_text(report_form_xml(), encoding="utf-8")
+    (form_meta_dir / "Form").mkdir(exist_ok=True)
+    (form_meta_dir / "Form" / "Module.bsl").write_text(report_form_module_bsl(), encoding="utf-8")
+
+    # Подсистема и модуль приложения.
+    (cfg / "Subsystems").mkdir(parents=True, exist_ok=True)
+    (cfg / "Subsystems" / "Билет.xml").write_text(subsystem_xml("Билет", objects), encoding="utf-8")
+    (cfg / "Ext").mkdir(parents=True, exist_ok=True)
+    (cfg / "Ext" / "ManagedApplicationModule.bsl").write_text(managed_application_module_bsl(), encoding="utf-8")
+
     conf = (empty / "Configuration.xml").read_text(encoding="utf-8-sig")
     # Новый uuid конфигурации, чтобы конфигурации не конфликтовали при сравнении/объединении.
     conf = re.sub(
@@ -791,6 +851,12 @@ def make_config(ticket, ticket_dir):
         child_lines.append(f"\t\t\t<Document>{esc(d['name'])}</Document>")
     for r in objects["register"]:
         child_lines.append(f"\t\t\t<InformationRegister>{esc(r['name'])}</InformationRegister>")
+    child_lines += [
+        "\t\t\t<CommonModule>ВыборкиСервер</CommonModule>",
+        "\t\t\t<CommonModule>ДемоДанныеСервер</CommonModule>",
+        "\t\t\t<Report>Выборки</Report>",
+        "\t\t\t<Subsystem>Билет</Subsystem>",
+    ]
     new_children = "\t\t<ChildObjects>\n" + "\n".join(child_lines) + "\n\t\t</ChildObjects>"
     conf = re.sub(r"\t\t<ChildObjects>.*?</ChildObjects>", new_children, conf, count=1, flags=re.S)
     (cfg / "Configuration.xml").write_text(conf, encoding="utf-8")
@@ -825,24 +891,50 @@ def build_ticket(ticket, skip_existing=False):
         shutil.rmtree(base)
     base.mkdir(parents=True)
 
+    fill_report = ticket_dir / "fill_demo.txt"
+    query_report = ticket_dir / "queries_result.txt"
+    for p in (fill_report, query_report):
+        if p.exists():
+            p.unlink()
     steps = [
         ("create", ["CREATEINFOBASE", f"File={base}", f"/Out", str(ticket_dir / "create.out")], 60),
         ("load", ["DESIGNER", "/F", str(base), "/LoadConfigFromFiles", str(ticket_dir / "cfg"), f"/Out", str(ticket_dir / "load.out")], 120),
         ("update", ["DESIGNER", "/F", str(base), "/UpdateDBCfg", f"/Out", str(ticket_dir / "update.out")], 120),
+        ("fill", ["ENTERPRISE", "/F", str(base), f"/CFillDemo;{fill_report}"], 180),
+        ("queries", ["ENTERPRISE", "/F", str(base), f"/CRunQueries;{query_report}"], 180),
         ("dumpcf", ["DESIGNER", "/F", str(base), "/DumpCfg", str(out_cf), f"/Out", str(ticket_dir / "dumpcf.out")], 120),
         ("dumpib", ["DESIGNER", "/F", str(base), "/DumpIB", str(out_dt), f"/Out", str(ticket_dir / "dumpib.out")], 120),
     ]
     for label, args, timeout in steps:
         log_path = ticket_dir / f"{label}.log"
-        rc = run_1c(args, log_path, timeout)
+        try:
+            rc = run_1c(args, log_path, timeout)
+        except subprocess.TimeoutExpired:
+            print(f"[{n:02d}] ОШИБКА на шаге {label}: таймаут")
+            if log_path.exists():
+                print(log_path.read_text(encoding="utf-8", errors="replace")[-2000:])
+            return False
         if rc != 0:
             print(f"[{n:02d}] ОШИБКА на шаге {label}, код {rc}")
             for p in [log_path, ticket_dir / f"{label}.out"]:
                 if p.exists():
-                    text = p.read_text(encoding="utf-8", errors="replace").strip()
+                    text = p.read_text(encoding="utf-8-sig", errors="replace").strip()
                     if text:
                         print(f"--- {p.name} ---\n{text[-4000:]}")
             return False
+        if label in ("fill", "queries"):
+            report_path = fill_report if label == "fill" else query_report
+            report_text = report_path.read_text(encoding="utf-8-sig", errors="replace").strip() if report_path.exists() else ""
+            if label == "fill" and (not report_text or "ОШИБКА" in report_text):
+                print(f"[{n:02d}] ОШИБКА заполнения демо-данных:\n{report_text[-3000:]}")
+                if log_path.exists():
+                    print(f"--- {log_path.name} ---\n{log_path.read_text(encoding='utf-8', errors='replace')[-2000:]}")
+                return False
+            if label == "queries" and (not report_text or "ERROR" in report_text):
+                print(f"[{n:02d}] ОШИБКА выполнения запросов:\n{report_text[-4000:]}")
+                if log_path.exists():
+                    print(f"--- {log_path.name} ---\n{log_path.read_text(encoding='utf-8', errors='replace')[-2000:]}")
+                return False
     print(
         f"[{n:02d}] {ticket['title']}: справочников {len(objects['catalog'])}, "
         f"документов {len(objects['document'])}, регистров {len(objects['register'])}; "
@@ -855,19 +947,27 @@ def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     only = None
+    start = 1
     skip_existing = False
     args = sys.argv[1:]
     if args and args[0] == "--only":
-        only = int(args[1])
+        only = {int(x) for x in args[1].split(",")}
+    if "--from" in args:
+        start = int(args[args.index("--from") + 1])
     if "--skip-existing" in args:
         skip_existing = True
     ok = True
+    failed = []
     for ticket in TICKETS:
-        if only is not None and ticket["n"] != only:
+        if ticket["n"] < start:
+            continue
+        if only is not None and ticket["n"] not in only:
             continue
         if not build_ticket(ticket, skip_existing=skip_existing):
             ok = False
-            break
+            failed.append(ticket["n"])
+    if failed:
+        print("Не собраны билеты: " + ", ".join(f"{n:02d}" for n in failed))
     sys.exit(0 if ok else 1)
 
 
