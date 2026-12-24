@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from docx.shared import Pt
 
 import gost_doc as gost
-from build_1c_docx import TICKETS, build_tz, build_security, add_italic_line
+from build_1c_docx import TICKETS, build_tz, build_security, add_italic_line, THEORY
 
 BASE = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 TICKETS_DIR = os.path.join(BASE, 'билеты')
@@ -18,6 +18,7 @@ TASK_TITLES = [
     '1 Задание 1. Создание справочника по предметной области',
     '2 Задание 2. Техническое задание на сопровождение справочника и обучающая документация',
     '3 Задание 3. Меры по обеспечению надёжности и безопасности информационной системы',
+    '4 Ответы на теоретические вопросы',
 ]
 ENTRIES = [(1, x) for x in TASK_TITLES]
 
@@ -91,6 +92,18 @@ def make_ticket_doc(t, out_path, pages=None):
 
     gost.add_h1(doc, TASK_TITLES[2])
     build_security(doc, t)
+
+    # Ответы на теоретические вопросы (все 72 — в конце документа)
+    gost.add_h1(doc, TASK_TITLES[3])
+    gost.add_body(doc, 'Вопросы приведены в порядке экзаменационного листа.')
+    for i, (q, a) in enumerate(THEORY, 1):
+        p = doc.add_paragraph()
+        p.paragraph_format.space_before = Pt(6)
+        p.paragraph_format.space_after = Pt(1)
+        p.paragraph_format.keep_with_next = True
+        r = p.add_run(f'{i}. {q}')
+        r.bold = True
+        gost.add_body(doc, a)
 
     doc.save(out_path)
     return out_path
