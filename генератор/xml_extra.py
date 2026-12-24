@@ -33,7 +33,7 @@ def common_module_xml(name):
 \t\t\t<Server>true</Server>
 \t\t\t<ExternalConnection>false</ExternalConnection>
 \t\t\t<ClientOrdinaryApplication>false</ClientOrdinaryApplication>
-\t\t\t<ServerCall>false</ServerCall>
+\t\t\t<ServerCall>true</ServerCall>
 \t\t\t<Privileged>false</Privileged>
 \t\t\t<ReturnValuesReuse>DontUse</ReturnValuesReuse>
 \t\t</Properties>
@@ -131,17 +131,17 @@ def report_form_xml():
 \t\t\t\t\t<ContextMenu name="НомерЗапросаКонтекстноеМеню" id="12"/>
 \t\t\t\t\t<ExtendedTooltip name="НомерЗапросаРасширеннаяПодсказка" id="13"/>
 \t\t\t\t</InputField>
-\t\t\t\t<Button name="Выполнить" id="14">
+\t\t\t\t<Button name="ВыполнитьЗапрос" id="14">
 \t\t\t\t\t<Type>UsualButton</Type>
 \t\t\t\t\t<DefaultButton>true</DefaultButton>
-\t\t\t\t\t<CommandName>Form.Command.Выполнить</CommandName>
+\t\t\t\t\t<CommandName>Form.Command.ВыполнитьЗапрос</CommandName>
 \t\t\t\t\t<Title>
 \t\t\t\t\t\t<v8:item>
 \t\t\t\t\t\t\t<v8:lang>ru</v8:lang>
 \t\t\t\t\t\t\t<v8:content>Выполнить</v8:content>
 \t\t\t\t\t\t</v8:item>
 \t\t\t\t\t</Title>
-\t\t\t\t\t<ExtendedTooltip name="ВыполнитьРасширеннаяПодсказка" id="15"/>
+\t\t\t\t\t<ExtendedTooltip name="ВыполнитьЗапросРасширеннаяПодсказка" id="15"/>
 \t\t\t\t</Button>
 \t\t\t\t<Button name="ЗаполнитьДемо" id="16">
 \t\t\t\t\t<Type>UsualButton</Type>
@@ -216,7 +216,7 @@ def report_form_xml():
 \t\t</Attribute>
 \t</Attributes>
 \t<Commands>
-\t\t<Command name="Выполнить" id="30">
+\t\t<Command name="ВыполнитьЗапрос" id="30">
 \t\t\t<Title>
 \t\t\t\t<v8:item>
 \t\t\t\t\t<v8:lang>ru</v8:lang>
@@ -229,7 +229,7 @@ def report_form_xml():
 \t\t\t\t\t<v8:content>Выполнить выбранный запрос</v8:content>
 \t\t\t\t</v8:item>
 \t\t\t</ToolTip>
-\t\t\t<Action>Выполнить</Action>
+\t\t\t<Action>ВыполнитьЗапрос</Action>
 \t\t</Command>
 \t\t<Command name="ЗаполнитьДемо" id="31">
 \t\t\t<Title>
@@ -261,7 +261,7 @@ def report_form_module_bsl():
 КонецПроцедуры
 
 &НаКлиенте
-Процедура Выполнить(Команда)
+Процедура ВыполнитьЗапрос(Команда)
 
 \tВыполнитьНаСервере();
 
